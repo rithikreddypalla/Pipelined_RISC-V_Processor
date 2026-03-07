@@ -1,5 +1,8 @@
 `include "pc.v"
-`include "stage_registers.v"
+`include "if_id_stage_register_we.v"
+`include "id_ex_stage_register.v"
+`include "ex_mem_stage_register.v"
+`include "mem_wb_stage_register.v"
 `include "mux.v"
 `include "instruction_mem.v"
 `include "alu/adder.v"
@@ -53,9 +56,10 @@ instruction_mem instruction_memory(
     .instr(instruction) 
 );
 
-IF_ID_stage_register if_id_reg(
+IF_ID_stage_register_we if_id_reg(
     .clk(clk),
     .flush(), //to be connected
+    .write_enable(1'b1),
     .pc_in(pc_output),
     .instruction_in(instruction),
     .pc_out(), //to be connected to ID stage-----------------------
