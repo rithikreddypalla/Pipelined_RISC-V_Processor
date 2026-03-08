@@ -84,3 +84,21 @@ generate
     end
 endgenerate
 endmodule
+
+// 3-input 64-bit mux used by the forwarding unit
+// select: 2'b00 -> in0 (register file data)
+//         2'b01 -> in1 (MEM/WB writeback value)
+//         2'b10 -> in2 (EX/MEM ALU result)
+module mux3layer64(
+    input  [1:0]  select,
+    input  [63:0] in0,
+    input  [63:0] in1,
+    input  [63:0] in2,
+    output [63:0] out
+);
+    wire [63:0] stage1;
+    // first pick between in0 and in1 on select[0]
+    muxlayer64 m0 (.select(select[0]), .in0(in0), .in1(in1), .out(stage1));
+    // then pick between stage1 and in2 on select[1]
+    muxlayer64 m1 (.select(select[1]), .in0(stage1), .in1(in2), .out(out));
+endmodule
