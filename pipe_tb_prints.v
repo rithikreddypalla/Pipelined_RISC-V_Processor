@@ -25,7 +25,7 @@ processor_pipelined dut(
 );
 
 // ---- instruction descriptions (matches instructions_exp.txt) --
-reg [600:0] instr_desc [0:14];
+reg [600:0] instr_desc [0:18];
 initial begin
     instr_desc[0]  = "addi x2, x0, 5          # x2 = 5";
     instr_desc[1]  = "addi x3, x0, 10         # x3 = 10";
@@ -37,11 +37,15 @@ initial begin
     instr_desc[7]  = "or x7, x2, x3           # x7 = x2 | x3 = -5";
     instr_desc[8]  = "sd x1, 0(x5)            # x1 is stored at memory address x5 + 0 (10 + 0 = 10)";
     instr_desc[9]  = "ld x10, 0(x5)           # x10 = memory[x5 + 0] = memory[10] = 15";
-    instr_desc[10]  = "sd x6, 24(x5)            # x6 is stored at memory address x5 + 24 (10 + 24 = 34)";
-    instr_desc[11]  = "ld x11, 24(x5)           # x11 = memory[x5 + 24] = memory[34] = -5";
+    instr_desc[10]  = "sd x6, 24(x5)           # x6 is stored at memory address x5 + 24 (10 + 24 = 34)";
+    instr_desc[11]  = "ld x11, 24(x5)          # x11 = memory[x5 + 24] = memory[34] = -5";
     instr_desc[12]  = "beq x4, x5, 8           # if x4 == x5, branch to PC + 8 (so skip the next instruction)";
     instr_desc[13]  = "beq x0, x0, 0           # if x0 == x0, branch to PC + 0 (infinite loop)";
     instr_desc[14]  = "add x13, x1, x10        # x13 = x1 + x10 = 30";
+    instr_desc[15]  = "add x0, x0, x0          # dummy instructions to clear pipeline";
+    instr_desc[16]  = "add x0, x0, x0";
+    instr_desc[17]  = "add x0, x0, x0";
+    instr_desc[18]  = "add x0, x0, x0";
 end
 
 // ---- helper function: decode opcode to a short string -------
