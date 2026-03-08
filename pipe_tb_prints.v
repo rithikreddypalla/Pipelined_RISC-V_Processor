@@ -126,8 +126,8 @@ always @(posedge clk) begin
         $display("      PC+4               : 0x%h", dut.pc_plus4);
         $display("      pc_write (HDU)     : %b   [0=PC frozen/stall, 1=normal]",
                  dut.pc_write);
-        $display("      branch_taken_EX    : %b   [1=flush+take branch]",
-                 dut.branch_taken_EX);
+        $display("      branch_taken_ID    : %b   [1=flush+take branch]",
+             dut.branch_taken_ID);
 
         // ------------------------------------------------
         // IF/ID register
@@ -142,6 +142,8 @@ always @(posedge clk) begin
                  dut.if_id_write);
         $display("      if_id_flush       : %b   [1=flushed due to branch]",
                  dut.if_id_flush_ctrl);
+        $display("      branch_stall      : %b   [1=branch in ID waiting for dependency]",
+             dut.branch_stall);
 
         // ------------------------------------------------
         // STAGE 2 – ID
@@ -188,8 +190,8 @@ always @(posedge clk) begin
         $display("      Control           : Branch=%b MemRead=%b MemtoReg=%b MemWrite=%b ALUSrc=%b RegWrite=%b ALUOp=%b",
                  dut.id_ex_Branch, dut.id_ex_MemRead_out, dut.id_ex_MemtoReg,
                  dut.id_ex_MemWrite, dut.id_ex_ALUSrc, dut.id_ex_RegWrite, dut.id_ex_ALUOp);
-        $display("      id_ex_flush       : %b  (hdu=%b | branch_taken=%b)",
-                 dut.id_ex_flush, dut.id_ex_flush_hdu, dut.branch_taken_EX);
+        $display("      id_ex_flush       : %b  (hdu=%b | branch_stall=%b | branch_taken_ID=%b)",
+             dut.id_ex_flush, dut.id_ex_flush_hdu, dut.branch_stall, dut.branch_taken_ID);
 
         // ------------------------------------------------
         // STAGE 3 – EX
@@ -211,9 +213,9 @@ always @(posedge clk) begin
         $display("      ALU opcode        : %b", dut.alu_opcode);
         $display("      ALU result        : 0x%h (%0d)", dut.ex_alu_result, $signed(dut.ex_alu_result));
         $display("      zero_flag         : %b", dut.ex_zero_flag);
-        $display("      Branch target     : 0x%h", dut.branch_target_EX);
-        $display("      branch_taken_EX   : %b", dut.branch_taken_EX);
-        if (dut.branch_taken_EX)
+        $display("      Branch target(ID) : 0x%h", dut.branch_target_ID);
+        $display("      branch_taken_ID   : %b", dut.branch_taken_ID);
+        if (dut.branch_taken_ID)
             $display("      *** BRANCH TAKEN: flushing IF/ID and ID/EX ***");
 
         // ------------------------------------------------
@@ -223,10 +225,8 @@ always @(posedge clk) begin
         $display("      ALU result        : 0x%h (%0d)", dut.ex_mem_alu_result, $signed(dut.ex_mem_alu_result));
         $display("      rs2_data (store)  : 0x%h (%0d)", dut.ex_mem_rs2_data, $signed(dut.ex_mem_rs2_data));
         $display("      rd                : x%0d", dut.ex_mem_rd);
-        $display("      zero_flag         : %b", dut.ex_mem_zero_flag);
-        $display("      branch_target     : 0x%h", dut.ex_mem_branch_target);
-        $display("      Control           : Branch=%b MemRead=%b MemtoReg=%b MemWrite=%b RegWrite=%b",
-                 dut.ex_mem_Branch, dut.ex_mem_MemRead, dut.ex_mem_MemtoReg,
+        $display("      Control           : MemRead=%b MemtoReg=%b MemWrite=%b RegWrite=%b",
+             dut.ex_mem_MemRead, dut.ex_mem_MemtoReg,
                  dut.ex_mem_MemWrite, dut.ex_mem_RegWrite);
 
         // ------------------------------------------------

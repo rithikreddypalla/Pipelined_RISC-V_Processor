@@ -31,16 +31,16 @@ module processor_pipelined(
 
 wire [63:0] pc_current;         // current PC value
 wire [63:0] pc_plus4;           // PC + 4
-wire [63:0] branch_target_EX;   // branch target computed in EX stage
-wire        branch_taken_EX;    // 1 when branch is actually taken
-wire        pc_write;           // from hazard detection unit (0 = stall)
+wire [63:0] branch_target_ID;   // branch target computed in ID stage
+wire        branch_taken_ID;    // 1 when branch is taken in ID stage
+wire        pc_write;           // global PC write enable (0 = stall)
 
 // PC mux: choose PC+4 (not-taken) or branch target (taken)
 wire [63:0] pc_next;
 muxlayer64 pc_mux(
-    .select(branch_taken_EX),
+    .select(branch_taken_ID),
     .in0(pc_plus4),
-    .in1(branch_target_EX),
+    .in1(branch_target_ID),
     .out(pc_next)
 );
 
@@ -82,7 +82,7 @@ instruction_mem instruction_memory(
 
 wire        if_id_write;                        // 0 = freeze (load-use stall)
 wire        if_id_flush_ctrl;                   // 1 = flush (branch taken)
-assign      if_id_flush_ctrl = branch_taken_EX;
+assign      if_id_flush_ctrl = branch_taken_ID;
 
 wire [63:0] if_id_pc;
 wire [31:0] if_id_instruction;
@@ -125,18 +125,45 @@ control control_unit(
 // Forward-declared wires needed by the hazard detection unit
 wire        id_ex_MemRead_out;
 wire [4:0]  id_ex_rd_out;
+wire        id_ex_RegWrite;
+
+wire        ex_mem_RegWrite;
+wire [4:0]  ex_mem_rd;
+wire [63:0] ex_mem_alu_result;
+wire        ex_mem_MemtoReg;
+
+wire        mem_wb_RegWrite;
+wire [4:0]  mem_wb_rd;
+wire [63:0] wb_write_data;
 
 wire        id_ex_flush_hdu;   // load-use stall: NOP bubble into ID/EX
+wire        pc_write_hdu;
+wire        if_id_write_hdu;
 
 hazard_detection_unit hdu(
     .id_ex_MemRead(id_ex_MemRead_out),
     .id_ex_rd(id_ex_rd_out),
     .if_id_rs1(id_rs1),
     .if_id_rs2(id_rs2),
-    .pc_write(pc_write),
-    .if_id_write(if_id_write),
+    .pc_write(pc_write_hdu),
+    .if_id_write(if_id_write_hdu),
     .id_ex_flush(id_ex_flush_hdu)
 );
+
+wire branch_dep_on_id_ex;
+wire branch_dep_on_ex_mem_load;
+wire branch_stall;
+
+assign branch_dep_on_id_ex = id_Branch & id_ex_RegWrite & (id_ex_rd_out != 5'd0) &
+                             ((id_ex_rd_out == id_rs1) | (id_ex_rd_out == id_rs2));
+
+assign branch_dep_on_ex_mem_load = id_Branch & ex_mem_MemtoReg & (ex_mem_rd != 5'd0) &
+                                   ((ex_mem_rd == id_rs1) | (ex_mem_rd == id_rs2));
+
+assign branch_stall = branch_dep_on_id_ex | branch_dep_on_ex_mem_load;
+
+assign pc_write = pc_write_hdu & ~branch_stall;
+assign if_id_write = if_id_write_hdu & ~branch_stall;
 
 // Gate all control signals to 0 (NOP) when HDU inserts a bubble
 wire        id_Branch_g   = id_Branch   & ~id_ex_flush_hdu;
@@ -146,11 +173,6 @@ wire        id_MemWrite_g = id_MemWrite & ~id_ex_flush_hdu;
 wire        id_ALUSrc_g   = id_ALUSrc   & ~id_ex_flush_hdu;
 wire        id_RegWrite_g = id_RegWrite & ~id_ex_flush_hdu;
 wire [1:0]  id_ALUOp_g    = id_ALUOp   & {2{~id_ex_flush_hdu}};
-
-// Forward-declared WB signals (register file + forwarding path)
-wire        mem_wb_RegWrite;
-wire [4:0]  mem_wb_rd;
-wire [63:0] wb_write_data;
 
 register register_file(
     .RegWrite(mem_wb_RegWrite),
@@ -171,12 +193,55 @@ immediate_gen imm_gen(
     .imm(id_imm)
 );
 
+wire [63:0] id_imm_shifted;
+barrel_sll id_branch_shifter(
+    .in(id_imm),
+    .shift_amount(64'd1),
+    .out(id_imm_shifted),
+    .carry(),
+    .overflow(),
+    .zero()
+);
+
+adder id_branch_adder(
+    .a(if_id_pc),
+    .b(id_imm_shifted),
+    .cin(1'b0),
+    .sum(branch_target_ID),
+    .cout(),
+    .overflow()
+);
+
+wire [63:0] id_cmp_rs1;
+wire [63:0] id_cmp_rs2;
+
+assign id_cmp_rs1 = (ex_mem_RegWrite && ~ex_mem_MemtoReg && (ex_mem_rd != 5'd0) && (ex_mem_rd == id_rs1)) ? ex_mem_alu_result :
+                    (mem_wb_RegWrite && (mem_wb_rd != 5'd0) && (mem_wb_rd == id_rs1)) ? wb_write_data :
+                    id_rs1_data;
+
+assign id_cmp_rs2 = (ex_mem_RegWrite && ~ex_mem_MemtoReg && (ex_mem_rd != 5'd0) && (ex_mem_rd == id_rs2)) ? ex_mem_alu_result :
+                    (mem_wb_RegWrite && (mem_wb_rd != 5'd0) && (mem_wb_rd == id_rs2)) ? wb_write_data :
+                    id_rs2_data;
+
+wire [63:0] id_branch_diff;
+subtractor id_branch_subtractor(
+    .a(id_cmp_rs1),
+    .b(id_cmp_rs2),
+    .diff(id_branch_diff),
+    .cout(),
+    .overflow()
+);
+
+wire id_eq = (id_branch_diff == 64'd0);
+
+assign branch_taken_ID = id_Branch & ~branch_stall & id_eq;
+
 // ============================================================
 // ============= ID/EX Pipeline Register ======================
 // ============================================================
 
-// Flush ID/EX on load-use stall OR branch taken
-wire id_ex_flush = id_ex_flush_hdu | branch_taken_EX;
+// Flush ID/EX on load-use stall OR branch stall OR taken branch in ID
+wire id_ex_flush = id_ex_flush_hdu | branch_stall | branch_taken_ID;
 
 wire [63:0] id_ex_pc;
 wire [63:0] id_ex_rs1_data, id_ex_rs2_data;
@@ -184,7 +249,7 @@ wire [63:0] id_ex_imm;
 wire [4:0]  id_ex_rs1, id_ex_rs2;
 wire [2:0]  id_ex_funct3;
 wire        id_ex_funct7b;
-wire        id_ex_Branch, id_ex_MemtoReg, id_ex_MemWrite, id_ex_ALUSrc, id_ex_RegWrite;
+wire        id_ex_Branch, id_ex_MemtoReg, id_ex_MemWrite, id_ex_ALUSrc;
 wire [1:0]  id_ex_ALUOp;
 
 ID_EX_stage_register id_ex_reg(
@@ -232,10 +297,7 @@ ID_EX_stage_register id_ex_reg(
 // =================== EX STAGE ==============================
 // ============================================================
 
-// Forward-declared EX/MEM signals needed by forwarding unit
-wire        ex_mem_RegWrite;
-wire [4:0]  ex_mem_rd;
-wire [63:0] ex_mem_alu_result;
+wire [1:0] forward_a, forward_b;
 
 forwarding_unit fwd_unit(
     .ex_mem_regwrite(ex_mem_RegWrite),
@@ -247,8 +309,6 @@ forwarding_unit fwd_unit(
     .forward_a(forward_a),
     .forward_b(forward_b)
 );
-
-wire [1:0] forward_a, forward_b;
 
 // 3-way forwarding mux for ALU input A (rs1)
 // 2'b00 = register file value
@@ -301,60 +361,29 @@ alu alu_unit(
     .zero_flag(ex_zero_flag)
 );
 
-// Branch target: PC_in_ID_EX + (imm << 1)
-wire [63:0] imm_shifted;
-barrel_sll branch_shifter(
-    .in(id_ex_imm),
-    .shift_amount(64'd1),
-    .out(imm_shifted),
-    .carry(),
-    .overflow(),
-    .zero()
-);
-
-adder branch_adder(
-    .a(id_ex_pc),
-    .b(imm_shifted),
-    .cin(1'b0),
-    .sum(branch_target_EX),
-    .cout(),
-    .overflow()
-);
-
-// Static not-taken prediction: flush when branch is actually taken in EX
-assign branch_taken_EX = id_ex_Branch & ex_zero_flag;
-
 // ============================================================
 // ============= EX/MEM Pipeline Register =====================
 // ============================================================
 
-wire [63:0] ex_mem_branch_target;
-wire        ex_mem_zero_flag;
 wire [63:0] ex_mem_rs2_data;
-wire        ex_mem_Branch, ex_mem_MemRead, ex_mem_MemtoReg, ex_mem_MemWrite;
+wire        ex_mem_MemRead, ex_mem_MemWrite;
 
 EX_MEM_stage_register ex_mem_reg(
     .clk(clk),
 
-    .branch_target_in(branch_target_EX),
-    .zero_flag_in(ex_zero_flag),
     .alu_result_in(ex_alu_result),
     .rs2_data_in(alu_input_b_reg),   // forwarded rs2 for store instructions
     .rd_addr_in(id_ex_rd_out),
 
-    .Branch_in(id_ex_Branch),
     .MemRead_in(id_ex_MemRead_out),
     .MemtoReg_in(id_ex_MemtoReg),
     .MemWrite_in(id_ex_MemWrite),
     .RegWrite_in(id_ex_RegWrite),
 
-    .branch_target_out(ex_mem_branch_target),
-    .zero_flag_out(ex_mem_zero_flag),
     .alu_result_out(ex_mem_alu_result),
     .rs2_data_out(ex_mem_rs2_data),
     .rd_addr_out(ex_mem_rd),
 
-    .Branch_out(ex_mem_Branch),
     .MemRead_out(ex_mem_MemRead),
     .MemtoReg_out(ex_mem_MemtoReg),
     .MemWrite_out(ex_mem_MemWrite),
