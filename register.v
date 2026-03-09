@@ -15,7 +15,7 @@ module register(
     integer cycle_count;
 
     initial begin
-        cycle_count = 0;
+        cycle_count = 1;
         for (i = 0; i < 32; i = i + 1) begin
             reg_file[i] = 64'd0;
         end
