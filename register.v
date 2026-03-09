@@ -21,8 +21,16 @@ module register(
         end
     end
 
-    assign read_data1 = reg_file[read_register1];
-    assign read_data2 = reg_file[read_register2];
+    // Read-after-write forwarding: if WB is writing to the same register being
+    // read in ID this cycle, forward the write_data directly so ID sees the
+    // correct value without needing an extra forwarding path.
+    // this happens due to synchronous writeback in the same cycle as ID reads
+    assign read_data1 = (RegWrite && write_register != 5'd0 && write_register == read_register1)
+                        ? write_data : reg_file[read_register1];
+    assign read_data2 = (RegWrite && write_register != 5'd0 && write_register == read_register2)
+                        ? write_data : reg_file[read_register2];
+    // assign read_data1 = reg_file[read_register1];
+    // assign read_data2 = reg_file[read_register2];
     always @(posedge clk) begin
         cycle_count = cycle_count + 1;
 

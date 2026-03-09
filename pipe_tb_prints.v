@@ -85,6 +85,8 @@ endfunction
 
 // ---- cycle counter / stop logic ----------------------------
 integer cycle_count;
+integer drain_count;
+reg draining;
 integer i;
 
 // ---- initialise + reset -------------------------------------
@@ -92,6 +94,8 @@ initial begin
     clk         = 0;
     reset       = 1;
     cycle_count = 0;
+    drain_count = 0;
+    draining    = 0;
     #1 reset    = 0;
 
     $display("\n");
@@ -286,13 +290,22 @@ always @(posedge clk) begin
 
         $display("");
 
-        // Stop immediately when IF/ID sees 32'h00000000 (past end of program).
-        // The 4 dummy add x0,x0,x0 NOPs before this point already drained the pipeline.
-        if (dut.if_id_instruction === 32'h00000000) begin
-            $display("\n################################################################");
-            $display("#  Simulation complete after %0d cycles  #", cycle_count);
-            $display("################################################################\n");
-            $finish;
+        // Start draining when a real NOP (all-zeros) reaches the IF/ID stage.
+        // Branch flush bubbles also zero the instruction but they zero the PC too,
+        // so we require pc != 0 to avoid a false trigger.
+        if (!draining && dut.if_id_instruction === 32'h00000000
+                      && dut.if_id_pc !== 64'h0) begin
+            draining = 1;
+        end
+
+        if (draining) begin
+            drain_count = drain_count + 1;
+            if (drain_count >= 4) begin
+                $display("\n################################################################");
+                $display("#  Simulation complete after %0d cycles  #", cycle_count);
+                $display("################################################################\n");
+                $finish;
+            end
         end
 
     end // if (!reset)
