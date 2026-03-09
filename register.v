@@ -38,13 +38,14 @@ module register(
             reg_file[write_register] <= write_data;
             reg_file[0] <= 64'd0; // x0 is always 0
         end
+    #1;
 
         file_handle = $fopen("register_file.txt", "w");
         if (file_handle != 0) begin
             for (i = 0; i < 32; i = i + 1) begin
                 $fwrite(file_handle, "%016h\n", reg_file[i]);
             end
-            $fwrite(file_handle, "%0d", cycle_count-1);
+            $fwrite(file_handle, "%0d", cycle_count);
             $fclose(file_handle);
         end
     end

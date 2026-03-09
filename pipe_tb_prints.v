@@ -7,9 +7,12 @@
 //  plus forwarding/stall/flush signals, ALU I/O, memory ops,
 //  and the register file snapshot (non-zero only).
 //
-//  Stop condition: once a NOP (32'h0000_0000) reaches IF/ID,
-//  wait 4 more rising edges (enough for the last real
-//  instruction to drain through all 5 stages) then finish.
+//  NOPs are "add x0, x0, x0" = 32'h0000_0033.
+//  The program ends with 4 such NOPs to flush the pipeline.
+//  The instruction memory is combinational and zero-initialised
+//  beyond the program.  We watch instruction_IF (the raw async
+//  output).  The moment it becomes 32'h0000_0000, NOP 4 has just
+//  been fetched into IF this cycle -- we stop immediately.
 // =============================================================
 
 module pipe_tb_prints;
@@ -85,8 +88,6 @@ endfunction
 
 // ---- cycle counter / stop logic ----------------------------
 integer cycle_count;
-integer drain_count;
-reg draining;
 integer i;
 
 // ---- initialise + reset -------------------------------------
@@ -94,8 +95,6 @@ initial begin
     clk         = 0;
     reset       = 1;
     cycle_count = 0;
-    drain_count = 0;
-    draining    = 0;
     #1 reset    = 0;
 
     $display("\n");
@@ -290,25 +289,24 @@ always @(posedge clk) begin
 
         $display("");
 
-        // Start draining when a real NOP (all-zeros) reaches the IF/ID stage.
-        // Branch flush bubbles also zero the instruction but they zero the PC too,
-        // so we require pc != 0 to avoid a false trigger.
-        if (!draining && dut.if_id_instruction === 32'h00000000
-                      && dut.if_id_pc !== 64'h0) begin
-            draining = 1;
-        end
-
-        if (draining) begin
-            drain_count = drain_count + 1;
-            if (drain_count >= 4) begin
-                $display("\n################################################################");
-                $display("#  Simulation complete after %0d cycles  #", cycle_count);
-                $display("################################################################\n");
-                $finish;
-            end
-        end
-
     end // if (!reset)
-end // always
+end // always @(posedge clk)
+
+// ---- Stop trigger (checked at negedge, after combinational settle) ----
+// instruction_IF is the async imem output.  After NOP 4 is fetched,
+// the PC advances and instruction_IF becomes 32'h0000_0000 (past end
+// of program).  At negedge that cycle, the posedge always block has
+// already printed the full cycle -- now safe to finish.
+// Guard pc_current != 0 to avoid false trigger on branch-flush cycles.
+always @(negedge clk) begin
+    if (!reset
+        && dut.instruction_IF === 32'h00000000
+        && dut.pc_current !== 64'h0) begin
+        $display("\n################################################################");
+        $display("#  Simulation complete after %0d cycles  #", cycle_count);
+        $display("################################################################\n");
+        $finish;
+    end
+end
 
 endmodule
