@@ -180,6 +180,12 @@ for line in tb_lines:
         new_tb_lines.append(f'{m.group(1)}{num_instr - 1}{m.group(2)}\n')
         continue
 
+    # Update get_desc upper bound  e.g.  if (idx >= 0 && idx <= 18)
+    m = re.match(r'(\s*if\s*\(idx\s*>=\s*0\s*&&\s*idx\s*<=\s*)\d+(\))', line)
+    if m:
+        new_tb_lines.append(f'{m.group(1)}{num_instr - 1}{m.group(2)}\n')
+        continue
+
     # Replace instr_desc assignment lines
     if re.match(r'\s*instr_desc\[\d+\]\s*=', line):
         if not inside_instr_desc_block:

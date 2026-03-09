@@ -75,7 +75,7 @@ function [600:0] get_desc;
             get_desc = "--- NOP / bubble ---";
         else begin
             idx = pc / 4;
-            if (idx >= 0 && idx <= 13)
+            if (idx >= 0 && idx <= 18)
                 get_desc = instr_desc[idx];
             else
                 get_desc = "--- unknown ---";
@@ -83,10 +83,8 @@ function [600:0] get_desc;
     end
 endfunction
 
-// ---- cycle counter / drain logic ----------------------------
+// ---- cycle counter / stop logic ----------------------------
 integer cycle_count;
-integer drain_count;
-reg     draining;
 integer i;
 
 // ---- initialise + reset -------------------------------------
@@ -94,8 +92,6 @@ initial begin
     clk         = 0;
     reset       = 1;
     cycle_count = 0;
-    drain_count = 0;
-    draining    = 0;
     #1 reset    = 0;
 
     $display("\n");
@@ -290,23 +286,14 @@ always @(posedge clk) begin
 
         $display("");
 
-        // ------------------------------------------------
-        // Drain / stop logic
-        // ------------------------------------------------
-        if (draining) begin
-            drain_count = drain_count + 1;
-            $display("  [drain %0d/4]", drain_count);
-            if (drain_count >= 4) begin
-                $display("\n################################################################");
-                $display("#  Simulation complete after %0d cycles  #", cycle_count);
-                $display("################################################################\n");
-                $finish;
-            end
+        // Stop immediately when IF/ID sees 32'h00000000 (past end of program).
+        // The 4 dummy add x0,x0,x0 NOPs before this point already drained the pipeline.
+        if (dut.if_id_instruction === 32'h00000000) begin
+            $display("\n################################################################");
+            $display("#  Simulation complete after %0d cycles  #", cycle_count);
+            $display("################################################################\n");
+            $finish;
         end
-
-        // Enter drain mode when the first NOP sentinel arrives in IF/ID
-        if (!draining && dut.if_id_instruction === 32'h00000000)
-            draining = 1;
 
     end // if (!reset)
 end // always
