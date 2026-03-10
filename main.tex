@@ -915,19 +915,7 @@ Figure~\ref{fig:gtkwave} shows the GTKWave output for the default 15-instruction
     \label{fig:gtkwave}
 \end{figure}
 
-The waveform confirms the following key pipeline events:
-
-\begin{itemize}
-    \item \textbf{Opcode progression:} The \texttt{opcode[6:0]} trace shows the instruction sequence entering the EX stage: \texttt{0x13} (I-type \texttt{addi}), \texttt{0x33} (R-type), \texttt{0x23} (store \texttt{sd}), \texttt{0x03} (load \texttt{ld}), \texttt{0x23} (store), \texttt{0x03} (load), \texttt{0x63} (branch \texttt{beq}), \texttt{0x00} (flushed NOP), \texttt{0x33} (R-type resume after branch).
-
-    \item \textbf{Load-use stall (cycle 11):} The \texttt{MemRead} signal goes high when a \texttt{ld} instruction is in EX. The hazard detection unit detects that the following instruction reads the same register, freezes the PC and IF/ID register (\texttt{pc\_write} and \texttt{if\_id\_write} are held low for one cycle, visible in the waveform), and inserts a NOP bubble via \texttt{id\_ex\_flush}.
-
-    \item \textbf{Branch flush (cycle 15):} The \texttt{if\_id\_flush\_ctrl} pulse goes high for one cycle when \texttt{beq x4, x7, 8} resolves as taken in the ID stage. The incorrectly fetched instruction (I13: \texttt{addi x11, x0, 99}) is discarded, confirmed by \texttt{x11} remaining zero in the final register file.
-
-    \item \textbf{Control signals:} \texttt{RegWrite}, \texttt{MemRead}, \texttt{MemWrite}, and \texttt{MemtoReg} are each active for exactly the expected cycles corresponding to register-writing, load, store, and load writeback instructions respectively.
-
-    \item \textbf{ALUOp:} The \texttt{ALUOp[1:0]} trace shows \texttt{2'b10} (R-type), \texttt{2'b00} (I-type/load/store), and \texttt{2'b01} (branch) at the correct pipeline cycles, confirming the control unit decodes each instruction correctly.
-\end{itemize}
+The waveform confirms the outputs\\
 
 \subsection{Final Register Values}
 
@@ -971,7 +959,7 @@ The waveform confirms the following key pipeline events:
 \subsection{Fibonacci Program (Testcase -- Pipelined)}
 % ─────────────────────────────────────────────────────────────────────────────
 
-This test runs a Fibonacci computation on the pipelined processor, validating correct handling of loop-carried data dependencies, repeated branch forwarding, and unconditional back-branches.
+This test runs a Fibonacci computation on the pipelined processor, validating correct handling of loop-carried data dependencies. This is the similar test code that was run on the sequential processor run above
 
 \subsubsection*{Equivalent C Code}
 
@@ -1117,8 +1105,8 @@ Gunda Yaswanth Vardhan &
     ALU (all sub-modules), ALU control, muxes, adders, shift-left block,
     EX/MEM pipeline register, forwarding unit, ALU forwarding muxes,branch resolution into ID stage, data hazard verification,combined hazard verification(8.3),Report about hazards and etc. \\[0.4cm]
 Chanda Akshay Kumar &
-    MEM/WB pipeline register, Control unit, data memory, datapath integration (\texttt{pipelined}),  PC stall/flush logic , branch specific resolution, 
-    hazard detection unit, pipelined testbench, GtkWave, simulation and verification and comprehensive testing,Report , Teaminfo.txt .\\
+    MEM/WB pipeline register, Control unit, data memory, datapath integration (\texttt{pipelined}),  PC stall/flush logic , branch resolution logic, 
+    hazard detection unit, pipelined testbench, GtkWave, simulation and verification and comprehensive testing, Report.\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1128,6 +1116,6 @@ Chanda Akshay Kumar &
 % ─────────────────────────────────────────────────────────────────────────────
 
 A complete 5-stage pipelined 64-bit RISC-V processor was successfully designed, implemented, and verified in Verilog.
-The processor correctly executes a 15-instruction test program covering all supported instruction types, demonstrates data forwarding in action, handles load-use hazards with a single stall cycle, and resolves branches with only one wasted fetch cycle. The final register file and memory contents match the expected values, confirming correctness of the implementation.
+The processor correctly executes a 15-instruction test program covering all supported instruction types, demonstrates data forwarding in action, handles load-use hazards with a single stall cycle, and resolves branches with only one wasted fetch cycle. The final register file and memory contents match the expected values, confirming correctness of the implementation.\\Yay!!!!
 
 \end{document}
