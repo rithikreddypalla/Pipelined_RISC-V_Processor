@@ -104,6 +104,21 @@ initial begin
     $display("  Each cycle shows all 5 pipeline stage registers,");
     $display("  forwarding/stall/flush signals, ALU I/O, memory ops,");
     $display("  and the non-zero register file state.\n");
+
+    // ---- Print CYCLE 0: state right after reset, before first posedge ----
+    // At this point (time 1ns) PC=0, instruction memory has combinationally
+    // resolved instruction[0] onto instruction_IF. No pipeline registers
+    // have been loaded yet — this is the very first IF fetch.
+    #1; // settle combinational logic (time 2ns, still before posedge at 5ns)
+    $display("================================================================");
+    $display("  CYCLE 0  |  Time %0t ns  (after reset, before first posedge)", $time);
+    $display("================================================================");
+    $display("\n[IF]  PC = 0x%h (%0d)", dut.pc_current, dut.pc_current);
+    $display("      Instruction fetched : 0x%h  (%s)",
+             dut.instruction_IF, opcode_name(dut.instruction_IF[6:0]));
+    $display("      PC+4               : 0x%h", dut.pc_plus4);
+    $display("      (All pipeline registers empty — first fetch in progress)");
+    $display("");
 end
 
 // ---- main per-cycle display block ---------------------------
