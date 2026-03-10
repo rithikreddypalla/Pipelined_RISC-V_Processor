@@ -19,7 +19,7 @@ end
 always @(posedge clk) begin
 	if (flush) begin
 		pc_reg <= 64'd0;
-		instruction_reg <= 32'd0;
+		instruction_reg <= 32'h00000033;
 	end
 	else if (write_enable) begin
 		pc_reg <= pc_in;

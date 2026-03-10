@@ -110,11 +110,11 @@ First we look at the sequential implementation.
 
 % ─────────────────────────────────────────────────────────────────────────────
 \section{Sequential Implementation}
-% ─────────────────────────────────────────────────────────────────────────────
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.75\linewidth]{.png}
-    \label{fig:datapath}
+    \includegraphics[width=\linewidth]{sequential_diagram.png}
+    \caption{Sequential RISC-V Processor Datapath}
+    \label{fig:sequential_datapath}
 \end{figure}
 
 \subsection{An Overview of the Implementation}
@@ -248,6 +248,13 @@ Memory address 0 contains \texttt{0x08}, confirming F(7) = 8 was stored correctl
 % ─────────────────────────────────────────────────────────────────────────────
 \section{Pipelined Implementation}
 % ─────────────────────────────────────────────────────────────────────────────
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{Screenshot 2026-03-10 174552.png}
+    \caption{5-Stage Pipelined RISC-V Processor Datapath}
+    \label{fig:pipelined_datapath}
+\end{figure}
+There is a small mistake in the given figure, mem/wb and ex/mem should swap.
 
 \subsection{Need for Pipelining}
 
@@ -274,12 +281,7 @@ We implement our processor now in five pipeline stages which are:
 
 In Between each stage there is a pipeline register storing important values that are to be communicated from one stage to the other, for the 5 stages we would have 4 pipeline registers which are D-type flip-flop arrays that capture signals on the rising clock edge and hold them steady for the next stage.
 
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=\linewidth]{pipelined_diagram.png}
-    \caption{5-Stage Pipelined RISC-V Processor Datapath}
-    \label{fig:pipelined_datapath}
-\end{figure}
+
 
 \subsection{Blocks Newly Added and Their Purpose}
 
@@ -891,7 +893,7 @@ This sequence exercises several hazard conditions:
 
 \subsection{Simulation Results}
 
-Simulation was run with a 10\,ns clock, 2\,ns reset, and the processor halted when the combinational instruction fetch output becomes \texttt{32'h00000000}. All 15 instructions produced correct results. The cycle counter finished at 20 (15 program instructions + 1 load-use stall bubble + 4 NOP drain cycles).
+Simulation was run with a 10\,ns clock, 2\,ns reset, and the processor halted when the combinational instruction fetch output becomes \texttt{32'h00000000}. All 15 instructions produced correct results. The cycle counter finished at 20.
 
 \begin{itemize}
     \item All R-type operations (ADD, SUB, AND, OR) produced correct results.
@@ -974,20 +976,20 @@ This test runs a Fibonacci computation on the pipelined processor, validating co
 \subsubsection*{Equivalent C Code}
 
 \begin{lstlisting}[language=C, caption={Fibonacci in C (equivalent to the RISC-V program)}]
-#include <stdint.h>
+#include <stdio.h>
 
-int main(void) {
-    int64_t n = 6;      // x1 -- loop bound (computes F(7) = 13, stops at F(8) = 21 ... actually F(n+1))
-    int64_t a = 0;      // x2 -- current Fibonacci value
-    int64_t b = 1;      // x3 -- next Fibonacci value
-    int64_t temp;       // x4 -- temporary
-    int64_t i = 0;      // x5 -- loop counter
+int main() {
+    int n = 6;     
+    int a = 0;     
+    int b = 1;     
+    int temp;
+    int i = 0;    
 
     while (i != n) {    // beq x5, x1 -> exit
-        temp = a + b;   // add x4, x2, x3
-        a    = b;       // add x2, x3, x0
-        b    = temp;    // add x3, x4, x0
-        i++;            // addi x5, x5, 1
+        temp = a + b;   
+        a    = b;       
+        b    = temp;    
+        i++;            
     }
 
     mem[0] = a;         // sd x2, 0(x0)  -- store final result
@@ -1116,7 +1118,7 @@ Gunda Yaswanth Vardhan &
     EX/MEM pipeline register, forwarding unit, ALU forwarding muxes,branch resolution into ID stage, data hazard verification,combined hazard verification(8.3),Report about hazards and etc. \\[0.4cm]
 Chanda Akshay Kumar &
     MEM/WB pipeline register, Control unit, data memory, datapath integration (\texttt{pipelined}),  PC stall/flush logic , branch specific resolution, 
-    hazard detection unit, pipelined testbench, GtkWave, simulation and verification and comprehensive testing, Report , Teaminfo.txt .\\
+    hazard detection unit, pipelined testbench, GtkWave, simulation and verification and comprehensive testing,Report , Teaminfo.txt .\\
 \bottomrule
 \end{tabular}
 \end{table}
