@@ -140,8 +140,10 @@ always @(posedge clk) begin
         $display("      PC+4               : 0x%h", dut.pc_plus4);
         $display("      pc_write (HDU)     : %b   [0=PC frozen/stall, 1=normal]",
                  dut.pc_write);
-        $display("      branch_taken_ID    : %b   [1=flush+take branch]",
-             dut.branch_taken_ID);
+        $display("      predict_taken_IF   : %b   [1=predictor says taken]",
+                 dut.predict_taken_IF);
+        $display("      id_mispredict      : %b   [1=misprediction, flush IF/ID]",
+                 dut.id_mispredict);
 
         // ------------------------------------------------
         // IF/ID register
@@ -154,7 +156,9 @@ always @(posedge clk) begin
                  get_desc(dut.if_id_pc, dut.if_id_instruction));
         $display("      if_id_write (HDU) : %b   [0=IF/ID frozen/stall]",
                  dut.if_id_write);
-        $display("      if_id_flush       : %b   [1=flushed due to branch]",
+        $display("      predicted_taken   : %b   [prediction when this instr was in IF]",
+                 dut.if_id_predicted_taken);
+        $display("      if_id_flush       : %b   [1=flushed due to misprediction]",
                  dut.if_id_flush_ctrl);
         $display("      branch_stall      : %b   [1=branch in ID waiting for dependency]",
              dut.branch_stall);
@@ -204,8 +208,8 @@ always @(posedge clk) begin
         $display("      Control           : Branch=%b MemRead=%b MemtoReg=%b MemWrite=%b ALUSrc=%b RegWrite=%b ALUOp=%b",
                  dut.id_ex_Branch, dut.id_ex_MemRead_out, dut.id_ex_MemtoReg,
                  dut.id_ex_MemWrite, dut.id_ex_ALUSrc, dut.id_ex_RegWrite, dut.id_ex_ALUOp);
-        $display("      id_ex_flush       : %b  (hdu=%b | branch_stall=%b | branch_taken_ID=%b)",
-             dut.id_ex_flush, dut.id_ex_flush_hdu, dut.branch_stall, dut.branch_taken_ID);
+        $display("      id_ex_flush       : %b  (hdu=%b | branch_stall=%b | mispredict=%b)",
+             dut.id_ex_flush, dut.id_ex_flush_hdu, dut.branch_stall, dut.id_mispredict);
 
         // ------------------------------------------------
         // STAGE 3 – EX
@@ -228,9 +232,13 @@ always @(posedge clk) begin
         $display("      ALU result        : 0x%h (%0d)", dut.ex_alu_result, $signed(dut.ex_alu_result));
         $display("      zero_flag         : %b", dut.ex_zero_flag);
         $display("      Branch target(ID) : 0x%h", dut.branch_target_ID);
-        $display("      branch_taken_ID   : %b", dut.branch_taken_ID);
-        if (dut.branch_taken_ID)
-            $display("      *** BRANCH TAKEN: flushing IF/ID and ID/EX ***");
+        $display("      branch resolves   : %b  actual_taken=%b  predicted=%b",
+                 dut.id_branch_resolves, dut.id_actual_taken, dut.if_id_predicted_taken);
+        if (dut.id_mispredict)
+            $display("      *** MISPREDICTION: flushing IF/ID, redirecting to 0x%h ***",
+                     dut.id_correct_pc);
+        else if (dut.id_branch_resolves)
+            $display("      (prediction correct -- no penalty)");
 
         // ------------------------------------------------
         // EX/MEM register

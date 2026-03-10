@@ -11,6 +11,7 @@
 `include "data_memory.v"
 `include "forwarding_unit.v"
 `include "hazard_detection_unit.v"
+`include "branch_predictor.v"
 `include "alu/adder.v"
 `include "alu/subtractor.v"
 `include "alu/full_adder.v"
@@ -32,24 +33,70 @@ module processor_pipelined(
 wire [63:0] pc_current;         // current PC value
 wire [63:0] pc_plus4;           // PC + 4
 wire [63:0] branch_target_ID;   // branch target computed in ID stage
-wire        branch_taken_ID;    // 1 when branch is taken in ID stage
 wire        pc_write;           // global PC write enable (0 = stall)
 
-// PC mux: choose PC+4 (not-taken) or branch target (taken)
-wire [63:0] pc_next;
-muxlayer64 pc_mux(
-    .select(branch_taken_ID),
+// Branch predictor wires (defined in ID stage below)
+wire        predict_taken_IF;   // prediction for current IF instruction
+wire        id_mispredict;      // misprediction detected in ID
+wire [63:0] id_correct_pc;      // correct PC on misprediction
+
+// Instruction memory (combinational read)
+wire [31:0] instruction_IF;
+instruction_mem instruction_memory(
+    .clk(clk),
+    .address(pc_current),
+    .instr(instruction_IF)
+);
+
+// Compute B-type branch target in IF from raw instruction bits
+// offset = sign-extended {imm[12|10:5|4:1|11], 1'b0}
+wire [63:0] branch_offset_IF = {{52{instruction_IF[31]}},
+                                 instruction_IF[7],
+                                 instruction_IF[30:25],
+                                 instruction_IF[11:8],
+                                 1'b0};
+wire [63:0] predicted_target_IF;
+adder if_branch_adder(
+    .a(pc_current),
+    .b(branch_offset_IF),
+    .cin(1'b0),
+    .sum(predicted_target_IF),
+    .cout(),
+    .overflow()
+);
+
+// Branch predictor instance
+branch_predictor bp(
+    .clk(clk),
+    .reset(reset),
+    .opcode_IF(instruction_IF[6:0]),
+    .predict_taken(predict_taken_IF),
+    .update_en(id_branch_resolves),    // from ID stage
+    .actual_taken(id_actual_taken)      // from ID stage
+);
+
+// PC mux chain: prediction -> misprediction override -> stall gate
+wire [63:0] pc_predicted;
+muxlayer64 pc_predict_mux(
+    .select(predict_taken_IF),
     .in0(pc_plus4),
-    .in1(branch_target_ID),
+    .in1(predicted_target_IF),
+    .out(pc_predicted)
+);
+
+wire [63:0] pc_next;
+muxlayer64 pc_mispredict_mux(
+    .select(id_mispredict),
+    .in0(pc_predicted),
+    .in1(id_correct_pc),
     .out(pc_next)
 );
 
-// Stall mux: when pc_write=0, feed pc_current back to freeze the PC
 wire [63:0] pc_in_gated;
 muxlayer64 pc_stall_mux(
     .select(pc_write),
-    .in0(pc_current),   // pc_write=0 → freeze
-    .in1(pc_next),      // pc_write=1 → advance
+    .in0(pc_current),   // pc_write=0 -> freeze
+    .in1(pc_next),      // pc_write=1 -> advance
     .out(pc_in_gated)
 );
 
@@ -69,32 +116,31 @@ adder pc_adder(
     .overflow()
 );
 
-wire [31:0] instruction_IF;
-instruction_mem instruction_memory(
-    .clk(clk),
-    .address(pc_current),
-    .instr(instruction_IF)
-);
-
 // ============================================================
 // ============== IF/ID Pipeline Register =====================
 // ============================================================
 
 wire        if_id_write;                        // 0 = freeze (load-use stall)
-wire        if_id_flush_ctrl;                   // 1 = flush (branch taken)
-assign      if_id_flush_ctrl = branch_taken_ID;
+wire        if_id_flush_ctrl;                   // 1 = flush (misprediction)
+assign      if_id_flush_ctrl = id_mispredict;
 
 wire [63:0] if_id_pc;
+wire [63:0] if_id_pc_plus4;
 wire [31:0] if_id_instruction;
+wire        if_id_predicted_taken;
 
 IF_ID_stage_register_we if_id_reg(
     .clk(clk),
     .flush(if_id_flush_ctrl),
     .write_enable(if_id_write),
     .pc_in(pc_current),
+    .pc_plus4_in(pc_plus4),
     .instruction_in(instruction_IF),
+    .predicted_taken_in(predict_taken_IF),
     .pc_out(if_id_pc),
-    .instruction_out(if_id_instruction)
+    .pc_plus4_out(if_id_pc_plus4),
+    .instruction_out(if_id_instruction),
+    .predicted_taken_out(if_id_predicted_taken)
 );
 
 // ============================================================
@@ -234,14 +280,30 @@ subtractor id_branch_subtractor(
 
 wire id_eq = (id_branch_diff == 64'd0);
 
-assign branch_taken_ID = id_Branch & ~branch_stall & id_eq;
+// Branch prediction resolution
+wire id_branch_resolves = id_Branch & ~branch_stall;
+wire id_actual_taken    = id_branch_resolves & id_eq;
+
+// Misprediction: prediction doesn't match actual outcome
+assign id_mispredict = id_branch_resolves &
+                       (id_actual_taken != if_id_predicted_taken);
+
+// Correct PC on misprediction:
+//   actually taken     -> branch_target_ID
+//   actually not-taken -> if_id_pc_plus4 (fall through)
+muxlayer64 mispredict_target_mux(
+    .select(id_actual_taken),
+    .in0(if_id_pc_plus4),
+    .in1(branch_target_ID),
+    .out(id_correct_pc)
+);
 
 // ============================================================
 // ============= ID/EX Pipeline Register ======================
 // ============================================================
 
-// Flush ID/EX on load-use stall OR branch stall OR taken branch in ID
-wire id_ex_flush = id_ex_flush_hdu | branch_stall | branch_taken_ID;
+// Flush ID/EX on load-use stall OR branch stall OR misprediction
+wire id_ex_flush = id_ex_flush_hdu | branch_stall | id_mispredict;
 
 wire [63:0] id_ex_pc;
 wire [63:0] id_ex_rs1_data, id_ex_rs2_data;
