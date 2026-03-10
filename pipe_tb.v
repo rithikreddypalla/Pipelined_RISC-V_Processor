@@ -20,12 +20,25 @@ processor_pipelined dut(
     .reset(reset)
 );
 
-always #5 clk = ~clk;
+always #10 clk = ~clk;
 
 initial begin
     clk   = 0;
     reset = 1;
-    #1 reset = 0;
+    #2 reset = 0;   // hold reset for 2 full clock cycles (period=10) before starting
+end
+
+// ---- VCD dump for GTKWave ----
+// Dumps a curated set of signals that clearly show:
+//   - Pipeline stage progress (PC, instructions in each stage)
+//   - Forwarding (forward_a, forward_b + ALU operands)
+//   - Load-use stall (pc_write, if_id_write, id_ex_flush_hdu)
+//   - Branch flush (branch_taken_ID, if_id_flush)
+//   - WB writeback (RegWrite, write register, write data)
+//   - Key data values flowing through the pipeline
+initial begin
+    $dumpfile("wave.vcd");
+    $dumpvars(0, pipe_tb);   // dump everything under pipe_tb (whole DUT)
 end
 
 // Stop when the combinational instruction memory output (instruction_IF)
