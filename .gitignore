@@ -1,0 +1,10 @@
+# Build and simulation output
+build/
+*.vcd
+*.out
+
+# Simulator dumps if run from the repo root
+register_file.txt
+data_mem.txt
+instructions.txt
+instr_desc.vh
