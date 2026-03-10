@@ -1,0 +1,1131 @@
+\documentclass[12pt, a4paper]{article}
+
+% ─── Packages ────────────────────────────────────────────────────────────────
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{array}
+\usepackage{multirow}
+
+% ─── Verilog / Code Listings Style ───────────────────────────────────────────
+\definecolor{codebg}{RGB}{245,245,245}
+\definecolor{codegreen}{RGB}{0,128,0}
+\definecolor{codegray}{RGB}{128,128,128}
+\definecolor{codeblue}{RGB}{0,0,200}
+
+\lstdefinelanguage{Verilog}{
+    keywords={module, endmodule, input, output, reg, wire, always, begin, end,
+              if, else, case, endcase, assign, posedge, negedge, parameter,
+              localparam, integer, initial, for, while},
+    keywordstyle=\color{codeblue}\bfseries,
+    comment=[l]{//},
+    morecomment=[s]{/*}{*/},
+    commentstyle=\color{codegreen}\itshape,
+    stringstyle=\color{red},
+    morestring=[b]",
+}
+
+\lstset{
+    language=Verilog,
+    backgroundcolor=\color{codebg},
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{codegray},
+    tabsize=4,
+    showstringspaces=false,
+    captionpos=b,
+}
+
+% ─── Header / Footer ─────────────────────────────────────────────────────────
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{IPA Spring 2026 -- Project Phase II}
+\lhead{Pipelined RISC-V Processor}
+\rfoot{Page \thepage}
+\lfoot{\textit{Dooms Day}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+% ─── Hyperlink Style ─────────────────────────────────────────────────────────
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    citecolor=blue,
+}
+
+% ─── Title Page ──────────────────────────────────────────────────────────────
+\begin{document}
+
+\begin{titlepage}
+    \centering
+    \vspace*{1cm}
+
+    {\LARGE \textbf{Project Phase II: Pipelined RISC-V Processor Design}}\\[0.4cm]
+
+    \vspace{1cm}
+    {\huge \textbf{Design Report}}\\[0.2cm]
+
+    \vspace{2cm}
+
+    \begin{large}
+    \textbf{Team Name:}\hspace{1cm} Dooms Day \hspace{1cm}
+
+    \textbf{Team Members:}\\[0.6cm]
+    \begin{tabular}{lll}
+        1. & {\hspace{0.5cm}Palla Rithik Reddy\hspace{0.5cm}}       & 2024102005 \\[0.8cm]
+        2. & {\hspace{0.5cm}Gunda Yaswanth Vardhan\hspace{0.5cm}}    & 2024102012 \\[0.8cm]
+        3. & {\hspace{0.5cm}Chanda Akshay Kumar\hspace{0.5cm}}       & 2024102014 \\[0.8cm]
+    \end{tabular}
+    \end{large}
+\end{titlepage}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Abstract}
+% ─────────────────────────────────────────────────────────────────────────────
+
+This report presents the design and implementation of a 5-stage pipelined 64-bit RISC-V processor in Verilog, built upon the sequential processor from Phase I. The pipelined design introduces four pipeline registers, a data forwarding unit, and a hazard detection unit. The supported instructions are \texttt{add}, \texttt{sub}, \texttt{addi}, \texttt{and}, \texttt{or}, \texttt{ld}, \texttt{sd}, and \texttt{beq}.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Introduction}
+% ─────────────────────────────────────────────────────────────────────────────
+
+The sequential processor from Phase I executes one instruction per clock cycle, leaving most hardware units idle at any given moment. Pipelining addresses this by parallel execution of multiple instructions across five stages: Instruction Fetch (IF), Instruction Decode (ID), Execute (EX), Memory Access (MEM), and Write Back (WB). No Hardware unit is left to be idle, each of them is running an instruction at any given moment during execution except for stalls.
+
+Pipelining introduces situations where an instruction cannot proceed because it depends on a result not yet available from a prior instruction, these are called as hazards. Below we talk about the different types of hazards and how each is resolved.
+First we look at the sequential implementation.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Sequential Implementation}
+% ─────────────────────────────────────────────────────────────────────────────
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\linewidth]{.png}
+    \label{fig:datapath}
+\end{figure}
+
+\subsection{An Overview of the Implementation}
+
+The sequential processor executes one instruction per clock cycle across a single datapath. All reads are asynchronous and all writes are synchronous, so each instruction completes fully within one clock cycle. Memory uses Big-Endian byte ordering format of storage(Both Instruction and Data). The major components are PC, Instruction Memory, Register File, Control Unit, Immediate Generator, ALU Control, ALU, and Data Memory which are all connected via multiplexers and adder blocks.
+
+\subsection{Stages of the Sequential Processor}
+
+Each clock cycle passes through the following steps in order:
+
+\begin{enumerate}
+    \item The PC outputs the current instruction address to instruction memory.
+    \item Instruction memory returns the 32-bit instruction (asynchronous read).
+    \item The control unit decodes the opcode and the register file reads rs1 and rs2(asynchronous simultaneous reads).
+    \item The immediate generator sign-extends the immediate field to 64 bits.
+    \item The ALU performs the required operation.
+    \item Data memory handles \texttt{ld}/\texttt{sd} operations, all other instructions pass through.
+    \item The write-back mux selects ALU result or memory data, the register file writes rd.
+    \item The PC updates to PC+4 or the branch target.
+\end{enumerate}
+
+\subsection{Detailed Block Description}
+
+\subsubsection*{Program Counter (PC)}
+64-bit register updated synchronously on each positive clock edge. On a taken branch, PC is set to \texttt{PC + (imm << 1)}; otherwise \texttt{PC = PC + 4}.
+
+\begin{itemize}
+    \item \textit{Inputs:} \texttt{clk}, \texttt{reset}, \texttt{pc\_in [63:0]}
+    \item \textit{Outputs:} \texttt{pc\_out [63:0]}
+\end{itemize}
+
+\subsubsection*{Instruction Memory}
+4096-byte read-only memory, byte-addressed, Big-Endian. Loaded from \texttt{instructions.txt} (one hex byte per line, 4 lines per instruction). Read is combinational (asynchronous).
+
+\begin{itemize}
+    \item \textit{Inputs:} \texttt{clk}, \texttt{address [63:0]}
+    \item \textit{Outputs:} \texttt{instr [31:0]}
+\end{itemize}
+
+\subsubsection*{Register File}
+32 $\times$ 64-bit registers. Two read ports (asynchronous), one write port (synchronous on posedge clk). \texttt{x0} is hardwired to zero. Register contents are dumped to \texttt{registers.txt} after each instruction.
+
+\begin{itemize}
+    \item \textit{Inputs:} \texttt{clk}, \texttt{reset}, \texttt{read\_register1 [4:0]}, \texttt{read\_register2 [4:0]}, \texttt{write\_register [4:0]}, \texttt{write\_data [63:0]}, \texttt{reg\_write}
+    \item \textit{Outputs:} \texttt{read\_data1 [63:0]}, \texttt{read\_data2 [63:0]}
+\end{itemize}
+
+\subsubsection*{Control Unit}
+Combinational block decoding the 7-bit opcode into control signals. Works asynchronously.
+
+\begin{itemize}
+    \item \textit{Input:} \texttt{opcode [6:0]}
+    \item \textit{Outputs:} \texttt{Branch}, \texttt{MemRead}, \texttt{MemtoReg}, \texttt{ALUOp [1:0]}, \texttt{MemWrite}, \texttt{ALUSrc}, \texttt{RegWrite}
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Control Unit Truth Table}
+\label{tab:control}
+\begin{tabular}{lccccccc}
+\toprule
+\textbf{Instr} & \textbf{Branch} & \textbf{MemRead} & \textbf{MemtoReg} &
+\textbf{ALUOp} & \textbf{MemWrite} & \textbf{ALUSrc} & \textbf{RegWrite} \\
+\midrule
+R-type  & 0 & 0 & 0 & 10 & 0 & 0 & 1 \\
+I-type  & 0 & 0 & 0 & 00 & 0 & 1 & 1 \\
+Load    & 0 & 1 & 1 & 00 & 0 & 1 & 1 \\
+Store   & 0 & 0 & X & 00 & 1 & 1 & 0 \\
+Branch  & 1 & 0 & X & 01 & 0 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection*{Immediate Generator}
+Extracts and sign-extends immediates from I-type (\texttt{addi}/\texttt{ld}), S-type (\texttt{sd}), and B-type (\texttt{beq}) formats to 64 bits. The upper 52 bits are filled with the sign bit (\texttt{instr[31]}). Works asynchronously.
+
+\begin{itemize}
+    \item \textit{Input:} \texttt{instr [31:0]}
+    \item \textit{Output:} \texttt{imm [63:0]}
+\end{itemize}
+
+\subsubsection*{ALU Control}
+Takes the 2-bit \texttt{ALUOp} from the control unit and \texttt{funct3}/\texttt{funct7} fields from the instruction to produce a 4-bit \texttt{ALUControl} signal. Works asynchronously.
+
+\begin{itemize}
+    \item \textit{Inputs:} \texttt{ALUOp [1:0]}, \texttt{funct3 [2:0]}, \texttt{funct7\_bit}
+    \item \textit{Output:} \texttt{ALUControl [3:0]}
+\end{itemize}
+
+\subsubsection*{ALU}
+64-bit ALU supporting ADD, SUB, AND, OR, XOR, and SLT. All sub-operations compute in parallel; a multiplexer selects the result based on the control signal. Works asynchronously.
+
+\begin{itemize}
+    \item \textit{Inputs:} \texttt{a [63:0]}, \texttt{b [63:0]}, \texttt{opcode [3:0]}
+    \item \textit{Outputs:} \texttt{result [63:0]}, \texttt{zero\_flag}
+\end{itemize}
+
+\subsubsection*{Data Memory}
+1024-byte byte-addressed memory, Big-Endian. Writes are synchronous (posedge clk); reads are asynchronous. Memory contents are dumped to \texttt{data\_mem.txt} after each instruction.
+
+\begin{itemize}
+    \item \textit{Inputs:} \texttt{clk}, \texttt{reset}, \texttt{address [63:0]}, \texttt{write\_data [63:0]}, \texttt{MemRead}, \texttt{MemWrite}
+    \item \textit{Output:} \texttt{read\_data [63:0]}
+\end{itemize}
+
+\subsubsection*{Multiplexers and Adders}
+Three 64-bit 2-to-1 multiplexers: (1) selects the second ALU operand (register vs.\ immediate); (2) selects write-back data (ALU result vs.\ memory data); (3) selects the next PC address. Two adders compute \texttt{PC + 4} and the branch target \texttt{PC + (imm << 1)}.
+
+\subsection{Testing and Output}
+
+The sequential processor was verified with a Fibonacci program computing F(7), also present at the pipelined processor's testing. The loop ran 6 iterations, correctly updating \texttt{x2}, \texttt{x3}, \texttt{x4}, and \texttt{x5}. The final result (8) was stored to memory address 0.
+
+\begin{table}[H]
+\centering
+\caption{Sequential Processor Final Register State}
+\begin{tabular}{lll}
+\toprule
+\textbf{Register} & \textbf{Final Value (hex)} & \textbf{Meaning} \\
+\midrule
+\texttt{x1} & \texttt{0000000000000006} & n = 6 \\
+\texttt{x2} & \texttt{0000000000000008} & a = 8 (Fibonacci result) \\
+\texttt{x3} & \texttt{000000000000000d} & b = 13 \\
+\texttt{x4} & \texttt{000000000000000d} & temp = 13 \\
+\texttt{x5} & \texttt{0000000000000006} & i = 6 (loop counter) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Memory address 0 contains \texttt{0x08}, confirming F(7) = 8 was stored correctly.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Pipelined Implementation}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Need for Pipelining}
+
+The sequential processor executes one instruction per clock cycle, leaving most of the hardware units idle at any given moment. Pipelining addresses this by parallel execution of multiple instructions across the five stages(IF,ID,EX,MEM,WB). No Hardware unit in left to be idle, each of them is running an instruction at any given moment during execution and hence The ideal throughput improvement approaches 5$\times$ the single-cycle rate.
+Here the duration of a clock cycle decreases and also the no of clock cycle required to execute a certain set of instructions also decreases compared to a similar set run on the sequential version.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{image_0.png}
+    \label{fig:placeholder}
+\end{figure}
+
+\subsection{Theoretical Analysis}
+
+We implement our processor now in five pipeline stages which are:
+
+\begin{itemize}
+    \item \textbf{IF -- Instruction Fetch:} Fetch 32-bit instruction at PC and compute PC+4
+    \item \textbf{ID -- Instruction Decode:} Decode opcode, read registers, generate immediate
+    \item \textbf{EX -- Execute:} ALU computes result; forwarding muxes select operands
+    \item \textbf{MEM -- Memory Access:} LD reads data memory and SD writes data memory
+    \item \textbf{WB -- Write Back:} Write ALU result or loaded data to register file
+\end{itemize}
+
+In Between each stage there is a pipeline register storing important values that are to be communicated from one stage to the other, for the 5 stages we would have 4 pipeline registers which are D-type flip-flop arrays that capture signals on the rising clock edge and hold them steady for the next stage.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{pipelined_diagram.png}
+    \caption{5-Stage Pipelined RISC-V Processor Datapath}
+    \label{fig:pipelined_datapath}
+\end{figure}
+
+\subsection{Blocks Newly Added and Their Purpose}
+
+There are multiple hardware blocks added to bring about this increase in throughput, they are
+\begin{itemize}
+    \item The Forwarding Unit forwards data from later pipeline stages back to earlier stages.
+    \item Hazard Detection Unit(HDU), detects branch mispridictions(Control Hazard) and flushes IF/ID and ID/EXE pipeline registers, and also detects Load-Use RAW Data Hazard and installs a stall for resolving it(in the presence of the forwarding unit)
+    \item Pipeline Registers
+    \item Comparator for Branch Calculation in the ID Stage, Branch address and the fact that whether branch was to be performed or not is calculated in the ID stage in our processor implementation and due to this hardware complexity increases slightly
+\end{itemize}
+
+\section{Structural Hazards}
+Structural Hazards were already resolved, since we are using seperate instruction and data memories, two seperate read and a write for register file (harvard architecture).
+% \subsection{Critical Analysis}
+
+% \begin{table}[H]
+% \centering
+% \caption{Sequential vs.\ Pipelined Design Comparison}
+% \begin{tabular}{lll}
+% \toprule
+% \textbf{Aspect} & \textbf{Sequential} & \textbf{Pipelined} \\
+% \midrule
+% Execution model    & 1 instruction per cycle (all stages in 1 cycle) & Up to 5 instructions overlapped \\
+% Pipeline registers & None                                            & 4: IF/ID, ID/EX, EX/MEM, MEM/WB \\
+% Forwarding         & Not needed                                      & Forwarding unit with 3-input muxes \\
+% Hazard detection   & Not needed                                      & Load-use hazard detector + stall \\
+% Branch resolution  & No penalty (single-cycle)                       & ID stage (1-cycle penalty) \\
+% Throughput         & Limited by critical path                        & Up to 5$\times$ improvement (ideal) \\
+% Hardware cost      & Minimal                                         & 4 pipeline regs + forwarding + hazard units \\
+% \bottomrule
+% \end{tabular}
+% \end{table}
+
+\section{Data Hazards}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\subsection{Problems}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsubsection{Data Hazard}
+A data hazard occurs when an instruction needs a value that a previous instruction has not yet written to the register file. Without forwarding, the dependent instruction would read a stale value.
+
+\begin{lstlisting}[language={}, numbers=none]
+addi x1, x0, 7   # writes x1 -- result available after EX
+add  x3, x1, x2  # reads x1 in EX -- register file not yet updated
+\end{lstlisting}
+
+\subsubsection{Double Data Hazard}
+When two consecutive instructions both write to the same register that a third instruction reads, MEM-stage forwarding takes priority over WB-stage forwarding, since the MEM result is more recent:
+
+\begin{lstlisting}[language={}, numbers=none]
+addi x1, x0, 5   # WB stage -- older value (x1 = 5)
+addi x1, x1, 3   # MEM stage -- newer value (x1 = 8)
+add  x3, x1, x2  # EX stage -- must use MEM value (8), not WB (5)
+\end{lstlisting}
+
+\subsubsection{Load--Use Hazard}
+Forwarding alone cannot resolve the case where a load is immediately followed by an instruction that needs the loaded value. The loaded data is not available until the end of the MEM stage, but the dependent instruction needs it at the start of EX --- that is, it is required one cycle too early, hence we insert a stall:
+
+\begin{lstlisting}[language={}, numbers=none]
+ld  x9, 0(x0)    # result available after MEM
+add x12, x9, x3  # needs x9 in EX -- impossible without a stall
+\end{lstlisting}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\subsection{Solutions}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsubsection{Forwarding}
+The forwarding unit compares the source registers of the instruction in EX (\texttt{ex\_rs1}, \texttt{ex\_rs2}) against the destination registers of instructions in EX/MEM and MEM/WB Pipeline Registers, and routes results directly to the ALU input which usually takes input from the register file:
+
+\begin{itemize}
+    \item \texttt{forwardA/B = 10}: Forward ALU result from EX/MEM (MEM stage).
+    \item \texttt{forwardA/B = 01}: Forward write-back value from MEM/WB (WB stage).
+    \item \texttt{forwardA/B = 00}: Not a hazard, hence use register file output.
+\end{itemize}
+
+Forwarding is never applied to \texttt{x0}, which is hardwired to zero.
+
+\begin{lstlisting}[caption={Forwarding Unit Logic}]
+// ForwardA(rs1)
+if (mem_regwrite && (mem_rd != 0) && (mem_rd == ex_rs1))
+    forwardA = 2'b10;  // Forward from EX/MEM
+else if (wb_regwrite && (wb_rd != 0) && (wb_rd == ex_rs1))
+    forwardA = 2'b01;  // Forward from MEM/WB
+else
+    forwardA = 2'b00;  // No hazard
+
+// ForwardB(rs2) (same logic for second operand)
+if (mem_regwrite && (mem_rd != 0) && (mem_rd == ex_rs2))
+    forwardB = 2'b10;
+else if (wb_regwrite && (wb_rd != 0) && (wb_rd == ex_rs2))
+    forwardB = 2'b01;
+else
+    forwardB = 2'b00;
+\end{lstlisting}
+
+\subsubsection{Stall Insertion}
+The hazard detection unit monitors whether the instruction in EX is a load (\texttt{MemRead = 1}) and whether its destination register matches either source register of the instruction in ID (\texttt{rs1} and \texttt{rs2}). If so, it inserts a 1-cycle stall into the EX stage:
+
+\begin{lstlisting}[caption={Hazard Detection Unit}]
+if (ex_memread &&
+    ((ex_rd == id_rs1) || (ex_rd == id_rs2)) &&
+    (ex_rd != 5'd0))
+    stall = 1'b1;
+else
+    stall = 1'b0;
+\end{lstlisting}
+
+When a stall is triggered:
+\begin{itemize}
+    \item The IF/ID register holds its current values (the dependent instruction stays in ID).
+    \item The PC holds its current value (no new fetch is performed).
+    \item The ID/EX register is flushed and hence a NOP bubble enters the EX stage.
+\end{itemize}
+
+After the stall cycle, the load value is available in MEM/WB and normal forwarding can resume.
+
+\subsubsection{Register File Forwarding}
+A register's value that is in the write-back stage in this clock cycle is only available in the next clock cycle (due to synchronous write), but an instruction in the decode stage reads the wrong value of that register. Hence we introduce forwarding in the register file too --- if the write register address equals the read register address, the write data is forwarded directly before being saved.
+
+In the Sequential Implementation:
+\begin{lstlisting}
+assign read_data1 = reg_file[read_register1];
+assign read_data2 = reg_file[read_register2];
+\end{lstlisting}
+
+Currently:
+\begin{lstlisting}
+assign read_data1 = (RegWrite && write_register_addr != 5'd0 
+    && write_register_addr == rs1) ? write_data : reg_file[rs1];
+assign read_data2 = (RegWrite && write_register_addr != 5'd0 
+    && write_register_addr == rs2) ? write_data : reg_file[rs2];
+\end{lstlisting}
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Control Hazards}
+% ─────────────────────────────────────────────────────────────────────────────
+
+% ─────────────────────────────────────────────────────────────────────────────
+\subsection{Problems}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsubsection{Branch Hazard}
+
+A control hazard occurs when the processor encounters a branch instruction and the next instruction is fetched before the branch decision is known. If the branch is taken, the instruction fetched sequentially after the branch is incorrect and must be discarded.
+
+\begin{lstlisting}[language={}, numbers=none]
+beq  x1, x2, L1   # branch decision unknown during fetch
+add  x3, x4, x5   # fetched speculatively
+\end{lstlisting}
+
+If the branch is taken, the \texttt{add} instruction must be flushed from the pipeline.
+
+\subsubsection{Branch Data Dependency}
+
+Branch instructions depend on register values for comparison. If the required values are produced by previous instructions that have not yet completed execution, the branch comparison cannot be performed immediately.
+
+\begin{lstlisting}[language={}, numbers=none]
+add  x5, x1, x2
+beq  x5, x3, L1   # depends on result of previous instruction
+\end{lstlisting}
+
+Since the branch comparison occurs in the ID stage, the value of \texttt{x5} may not yet be available.
+
+\subsubsection{Load--Branch Hazard}
+
+A special case occurs when the branch depends on a value loaded from memory. The loaded value is not available until the MEM stage, which makes forwarding insufficient and requires a stall.
+
+\begin{lstlisting}[language={}, numbers=none]
+ld   x5, 0(x1)
+beq  x5, x3, L1   # value not available until MEM stage
+\end{lstlisting}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\subsection{Solutions}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsubsection{Predict-Not-Taken Strategy}
+
+The processor assumes that branches are not taken by default. Therefore, the next sequential instruction is fetched immediately.
+
+\begin{itemize}
+    \item If the branch is not taken, execution continues normally with no penalty.
+    \item If the branch is taken, the incorrectly fetched instruction is flushed.
+\end{itemize}
+
+This strategy avoids stalls in the common case where branches are not taken.
+
+\subsubsection{Early Branch Resolution (BONUS)}
+
+To reduce the branch penalty, the branch condition is evaluated in the ID stage instead of the EX stage. The branch comparator checks whether the two operands are equal:
+
+\begin{lstlisting}
+wire id_eq = (rs1 == rs2);
+assign branch_taken = Branch & id_eq;
+\end{lstlisting}
+
+The branch target is calculated as:
+
+\begin{lstlisting}
+branch_target = PC + (imm << 1);
+\end{lstlisting}
+
+If the branch is taken, the PC is updated with the target address and the instruction in the IF/ID register is flushed.
+
+\subsubsection{Branch Operand Forwarding}
+
+To correctly compare operands in the ID stage, forwarding is applied when the branch depends on results from later pipeline stages.
+
+\begin{lstlisting}[caption={Branch Operand Forwarding}]
+rs1_value =
+    (EX/MEM.RegWrite && EX/MEM.rd == rs1) ? EX/MEM.ALU_result :
+    (MEM/WB.RegWrite && MEM/WB.rd == rs1) ? WB_data :
+    register_file[rs1];
+
+rs2_value =
+    (EX/MEM.RegWrite && EX/MEM.rd == rs2) ? EX/MEM.ALU_result :
+    (MEM/WB.RegWrite && MEM/WB.rd == rs2) ? WB_data :
+    register_file[rs2];
+\end{lstlisting}
+
+This ensures the branch comparator receives the most recent values even if the register file has not yet been updated.
+
+\subsubsection{Branch Dependency Stall Detection}
+
+If the branch depends on a value still being produced by the EX stage or by a load instruction in MEM, the pipeline must stall as these values are not available until the end of the current clock cycle.
+
+\begin{lstlisting}[caption={Branch Dependency Detection}]
+branch_dep_on_id_ex =
+    Branch && ID_EX.RegWrite &&
+    (ID_EX.rd == rs1 || ID_EX.rd == rs2);
+
+branch_dep_on_ex_mem_load =
+    Branch && EX_MEM.MemtoReg &&
+    (EX_MEM.rd == rs1 || EX_MEM.rd == rs2);
+
+branch_stall =
+    branch_dep_on_id_ex ||
+    branch_dep_on_ex_mem_load;
+\end{lstlisting}
+
+When a branch stall occurs:
+
+\begin{itemize}
+    \item The PC update is disabled.
+    \item The IF/ID pipeline register holds its value.
+    \item The pipeline waits until the correct operand values become available.
+\end{itemize}
+
+\subsubsection{Pipeline Flushing}
+
+If the branch is taken, the instruction that was fetched after the branch must be removed from the pipeline.
+
+\begin{lstlisting}
+if (branch_taken)
+    IF_ID.flush = 1;
+\end{lstlisting}
+
+This replaces the incorrectly fetched instruction with a NOP and redirects execution to the correct branch target.
+
+By resolving the branch in the ID stage, the branch penalty is reduced to one cycle instead of two cycles.
+
+
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Verification of Hazard Handling}
+% ─────────────────────────────────────────────────────────────────────────────
+
+This section demonstrates the correctness of the hazard-handling mechanisms implemented in the pipelined processor. Different instruction sequences are executed to verify forwarding, stall insertion, and control hazard resolution.
+
+% ─────────────────────────────────────────────────────────────────────────────
+\subsection{Data Hazard Verification}
+% ─────────────────────────────────────────────────────────────────────────────
+NOTE: 4 NOPs are added while running and removed here to reduce the complexity in visibility.
+\subsubsection{Forwarding from EX/MEM Stage}
+
+This test verifies forwarding when the result produced in the EX stage is required immediately by the next instruction.
+
+\begin{lstlisting}[language={}, numbers=none]
+addi x1, x0, 5
+addi  x3, x1, 0
+\end{lstlisting}
+
+Here, the result of the \texttt{addi} instruction is forwarded from the EX/MEM stage directly to the ALU input of the following \texttt{add} instruction.
+
+\textbf{Register Results:}
+\begin{lstlisting}[language={}, numbers=none]
+0000000000000000
+0000000000000005
+0000000000000000
+0000000000000005
+0000000000000000
+.
+.
+.
+7
+\end{lstlisting}
+
+% ------------------------------------------------------------
+
+\subsubsection{Forwarding from MEM/WB Stage}
+
+This case verifies forwarding from the MEM/WB stage when the required result is produced two cycles earlier.
+
+\begin{lstlisting}[language={}, numbers=none]
+addi x1, x0, 5
+addi x4, x0, 2
+add  x3, x1, x0
+\end{lstlisting}
+
+The result written back by the first instruction is forwarded from the MEM/WB stage to the EX stage of the dependent instruction.
+
+\textbf{Register Results:}
+\begin{lstlisting}[language={}, numbers=none]
+0000000000000000
+0000000000000005
+0000000000000000
+0000000000000005
+0000000000000002
+0000000000000000
+.
+.
+8
+\end{lstlisting}
+
+% ------------------------------------------------------------
+
+\subsubsection{Dual Operand Forwarding}
+
+This test verifies the case where both source operands of an instruction depend on results produced by previous instructions. The forwarding unit must independently forward values to both ALU inputs.
+
+\begin{lstlisting}[language={}, numbers=none]
+addi x1, x0, 5
+addi x2, x0, 7
+add  x3, x1, x2
+sub  x4, x3, x1
+and  x5, x4, x2
+\end{lstlisting}
+
+In this sequence:
+
+\begin{itemize}
+    \item The \texttt{add} instruction requires forwarding of both \texttt{x1} and \texttt{x2}.
+    \item The \texttt{sub} instruction requires forwarding of \texttt{x3}.
+    \item The \texttt{and} instruction requires forwarding of \texttt{x4}.
+\end{itemize}
+
+The forwarding unit resolves these hazards by independently selecting the most recent value for each ALU operand using the \texttt{forwardA} and \texttt{forwardB} signals.
+
+\textbf{Register Results:}
+\begin{lstlisting}[language={}, numbers=none]
+0000000000000000
+0000000000000005
+0000000000000007
+000000000000000c
+0000000000000007
+0000000000000007
+0000000000000000
+.
+.
+10
+\end{lstlisting}
+
+% ------------------------------------------------------------
+
+\subsubsection{Double Data Hazard}
+
+This test verifies the situation where two consecutive instructions update the same register and a third instruction depends on the latest value.
+
+\begin{lstlisting}[language={}, numbers=none]
+addi x1, x0, 5
+addi x1, x1, 3
+add  x3, x1, x0
+\end{lstlisting}
+
+The forwarding unit prioritizes the value from the EX/MEM stage (newest result) over the MEM/WB stage.
+
+\textbf{Register Results:}
+\begin{lstlisting}[language={}, numbers=none]
+0000000000000008
+0000000000000000
+0000000000000008
+0000000000000000
+.
+.
+8
+\end{lstlisting}
+
+
+% ------------------------------------------------------------
+
+\subsubsection{Load--Use Hazard}
+
+This case verifies the load-use hazard where forwarding alone cannot resolve the dependency.
+
+\begin{lstlisting}[language={}, numbers=none]
+ld  x9, 0(x0)
+add x12, x9, x3
+\end{lstlisting}
+
+Since the load value is available only after the MEM stage, the hazard detection unit inserts a stall cycle before executing the dependent instruction.
+
+\textbf{Register Results:}
+\begin{lstlisting}[language={}, numbers=none]
+0000000000000000
+0000000000000000
+0000000000000000
+.
+.
+8
+\end{lstlisting}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\subsection{Control Hazard Verification}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsubsection{Branch Taken with dual operand forwarding}
+
+This test verifies that the pipeline correctly flushes the incorrectly fetched instruction when the branch condition is true.And one more stall is also included due to data dependency.
+
+\begin{lstlisting}[language={}, numbers=none]
+addi x1, x0, 5
+addi x2, x0, 5
+beq  x1, x2, 8
+add  x3, x4, x5
+addi x6, x0, 9
+\end{lstlisting}
+
+When the branch condition is satisfied, the instruction \texttt{add x3,x4,x5} is flushed and execution continues from label \texttt{L1}.
+
+\textbf{Register Results:}
+\begin{lstlisting}[language={}, numbers=none]
+0000000000000000
+0000000000000005
+0000000000000005
+.
+.
+0000000000000009 (x6)
+.
+.
+11
+\end{lstlisting}
+
+% ------------------------------------------------------------
+
+\subsubsection{Branch Not Taken with double data hazard}
+
+This test verifies the predict-not-taken strategy when the branch condition evaluates to false.Due to double data hazard one stall is introduced. 
+
+\begin{lstlisting}[language={}, numbers=none]
+addi x1, x0, 5
+addi x2, x0, 7
+add  x2, x2, x1
+beq  x1, x2, 0
+add  x3, x1, x2
+\end{lstlisting}
+
+Since the branch is not taken, the sequential instruction continues execution without any pipeline flush.
+
+\textbf{Register Results:}
+\begin{lstlisting}[language={}, numbers=none]
+0000000000000000
+0000000000000005
+000000000000000c
+0000000000000011
+0000000000000000
+.
+.
+11
+\end{lstlisting}
+
+% ------------------------------------------------------------
+
+\subsubsection{Branch Data forwarding}
+
+This case verifies forwarding when the branch comparison depends on a value produced by a previous instructions with branch taken, so we get one stall.
+
+\begin{lstlisting}[language={}, numbers=none]
+addi x1, x0, 5
+addi x2, x0, 5
+addi x3, x0 ,6
+beq  x1, x2, 8
+add  x8, x4, x5
+addi x6, x0, 9
+\end{lstlisting}
+
+
+\textbf{Register Results:}
+\begin{lstlisting}[language={}, numbers=none]
+0000000000000000
+0000000000000005
+0000000000000005
+0000000000000006
+0000000000000000
+.
+.
+11
+\end{lstlisting}
+
+This case verifies forwarding when the branch comparison depends on a value produced by a previous instructions with branch not taken.
+
+\begin{lstlisting}[language={}, numbers=none]
+addi x1, x0, 5
+addi x2, x0, 7
+addi x3, x0, 8
+beq  x1, x2, 0
+add  x3, x1, x2
+\end{lstlisting}
+
+
+\textbf{Register Results:}
+\begin{lstlisting}[language={}, numbers=none]
+0000000000000000
+0000000000000005
+0000000000000007
+000000000000000c
+0000000000000000
+.
+.
+10
+\end{lstlisting}
+
+% ------------------------------------------------------------
+\subsection{Combined Hazard Verification}
+% ─────────────────────────────────────────────────────────────────────────────
+
+Finally, a complex instruction sequence is used to verify the interaction of multiple hazards simultaneously, including forwarding, stalls, and control hazards.
+
+\begin{lstlisting}[language={}, numbers=none]
+addi x1,x0,5
+addi x2,x0,10
+add  x3,x1,x2  # dual data forwarding (from mem/wb and ex/mem register)
+
+addi x1,x2,20  # data forwarding from mem/wb register
+add  x4,x1,x0  # data forwarding from ex/mem register
+
+add  x5,x3,x4  # data forwarding from ex/mem register
+
+sd   x4,0(x5)  # forwarding from ex/mem register.
+addi x7,x1,1   
+add  x8,x2,x1  
+    
+ld   x9,0(x5)  
+add  x10,x9,x1 # load-use hazard 
+
+add  x11,x8,x10 # forwarding
+add  x12,x4,x3 
+
+beq  x11,x12,8  # branch not taken since x1=100 and x2=45. 1 stall due to data dependency.
+
+addi x11,x0,40
+beq  x11,x1,8  # branch not taken but 1 stall due to data dependency.
+
+ld   x13,0(x5)
+beq  x13,x4,8 # branch taken and 1 stalls happens due to load-use branching and one flush  
+
+add  x14,x3,x4 # skipped 
+add  x15,x1,x2 
+
+add  x16,x5,x3 # forwarding
+add  x17,x2,x4 
+
+beq  x3,x4,-8   # not taken and no stalls
+
+add x0, x0, x0          # dummy instructions to clear pipeline
+add x0, x0, x0
+add x0, x0, x0
+add x0, x0, x0
+\end{lstlisting}
+
+This sequence exercises several hazard conditions:
+
+\begin{itemize}
+    \item Forwarding from EX/MEM and MEM/WB stages
+    \item Load-use stall
+    \item Branch comparison forwarding
+    \item Pipeline flushing on branch taken
+\end{itemize}
+
+\textbf{Register Results:}
+\begin{lstlisting}[language={}, numbers=none]
+0000000000000000
+000000000000001e
+000000000000000a
+000000000000000f
+000000000000001e
+000000000000002d
+0000000000000000
+000000000000001f
+0000000000000028
+000000000000001e
+000000000000003c
+0000000000000028
+000000000000002d
+000000000000001e
+0000000000000000
+0000000000000028
+000000000000003c
+0000000000000028
+0000000000000000
+.
+.
+33
+\end{lstlisting}
+
+
+\section{Results}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\subsection{Simulation Results}
+
+Simulation was run with a 10\,ns clock, 2\,ns reset, and the processor halted when the combinational instruction fetch output becomes \texttt{32'h00000000}. All 15 instructions produced correct results. The cycle counter finished at 20 (15 program instructions + 1 load-use stall bubble + 4 NOP drain cycles).
+
+\begin{itemize}
+    \item All R-type operations (ADD, SUB, AND, OR) produced correct results.
+    \item Both \texttt{sd}/\texttt{ld} pairs correctly accessed data memory.
+    \item \texttt{beq} correctly took the branch (\texttt{x4 == x7 == 4}), flushing I13.
+    \item \texttt{x11} remained 0, confirming I13 was never executed.
+    \item \texttt{x13 = 0x1e = 30}, confirming the post-branch \texttt{add x12, x3, x9} executed correctly.
+    \item The forwarding unit handled all data dependencies without unnecessary stalls.
+\end{itemize}
+
+\subsection{GTKWave Waveform}
+
+Figure~\ref{fig:gtkwave} shows the GTKWave output for the default 15-instruction test program, captured from the VCD dump produced by the Icarus Verilog simulation.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{image_5.png}
+    \caption{GTKWave waveform for the default test program (Testcase 1).}
+    \label{fig:gtkwave}
+\end{figure}
+
+The waveform confirms the following key pipeline events:
+
+\begin{itemize}
+    \item \textbf{Opcode progression:} The \texttt{opcode[6:0]} trace shows the instruction sequence entering the EX stage: \texttt{0x13} (I-type \texttt{addi}), \texttt{0x33} (R-type), \texttt{0x23} (store \texttt{sd}), \texttt{0x03} (load \texttt{ld}), \texttt{0x23} (store), \texttt{0x03} (load), \texttt{0x63} (branch \texttt{beq}), \texttt{0x00} (flushed NOP), \texttt{0x33} (R-type resume after branch).
+
+    \item \textbf{Load-use stall (cycle 11):} The \texttt{MemRead} signal goes high when a \texttt{ld} instruction is in EX. The hazard detection unit detects that the following instruction reads the same register, freezes the PC and IF/ID register (\texttt{pc\_write} and \texttt{if\_id\_write} are held low for one cycle, visible in the waveform), and inserts a NOP bubble via \texttt{id\_ex\_flush}.
+
+    \item \textbf{Branch flush (cycle 15):} The \texttt{if\_id\_flush\_ctrl} pulse goes high for one cycle when \texttt{beq x4, x7, 8} resolves as taken in the ID stage. The incorrectly fetched instruction (I13: \texttt{addi x11, x0, 99}) is discarded, confirmed by \texttt{x11} remaining zero in the final register file.
+
+    \item \textbf{Control signals:} \texttt{RegWrite}, \texttt{MemRead}, \texttt{MemWrite}, and \texttt{MemtoReg} are each active for exactly the expected cycles corresponding to register-writing, load, store, and load writeback instructions respectively.
+
+    \item \textbf{ALUOp:} The \texttt{ALUOp[1:0]} trace shows \texttt{2'b10} (R-type), \texttt{2'b00} (I-type/load/store), and \texttt{2'b01} (branch) at the correct pipeline cycles, confirming the control unit decodes each instruction correctly.
+\end{itemize}
+
+\subsection{Final Register Values}
+
+\begin{table}[H]
+\centering
+\caption{Final Register File Contents (from \texttt{register\_file.txt}, cycle 20)}
+\begin{tabular}{llll}
+\toprule
+\textbf{Register} & \textbf{Hex Value} & \textbf{Register} & \textbf{Hex Value} \\
+\midrule
+\texttt{x0}      & \texttt{0x0000000000000000} & \texttt{x8}      & \texttt{0x0000000000000000} \\
+\texttt{x1}      & \texttt{0x000000000000000f} & \texttt{x9}      & \texttt{0x0000000000000000} \\
+\texttt{x2}      & \texttt{0xfffffffffffffffb} & \texttt{x10}     & \texttt{0x000000000000000f} \\
+\texttt{x3}      & \texttt{0x000000000000000a} & \texttt{x11}     & \texttt{0xfffffffffffffffb} \\
+\texttt{x4}      & \texttt{0x000000000000000a} & \texttt{x12}     & \texttt{0x0000000000000000} \\
+\texttt{x5}      & \texttt{0x000000000000000a} & \texttt{x13}     & \texttt{0x000000000000001e} \\
+\texttt{x6}      & \texttt{0xfffffffffffffffb} & \texttt{x14--x31}& \texttt{0x0000000000000000} \\
+\texttt{x7}      & \texttt{0xfffffffffffffffb} & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textit{Note:} \texttt{x2}, \texttt{x6}, \texttt{x7}, \texttt{x11} show \texttt{0xfffffffffffffffb} $= -5$ in two's complement (64-bit). \texttt{x13 = 0x1e = 30}. These values reflect the current test program loaded in \texttt{instructions.txt} at the time of simulation.
+
+\subsection{Final Memory Values}
+
+\begin{table}[H]
+\centering
+\caption{Final Data Memory Contents}
+\begin{tabular}{lll}
+\toprule
+\textbf{Address} & \textbf{Stored Value (hex)} & \textbf{Written by} \\
+\midrule
+\texttt{0x00} & \texttt{0x000000000000000a} & I8: \texttt{sd x3, 0(x0)} \quad [\texttt{x3 = 10}] \\
+\texttt{0x10} & \texttt{0x0000000000000007} & I10: \texttt{sd x6, 16(x0)} \quad [\texttt{x6 = 7}] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\subsection{Fibonacci Program (Testcase -- Pipelined)}
+% ─────────────────────────────────────────────────────────────────────────────
+
+This test runs a Fibonacci computation on the pipelined processor, validating correct handling of loop-carried data dependencies, repeated branch forwarding, and unconditional back-branches.
+
+\subsubsection*{Equivalent C Code}
+
+\begin{lstlisting}[language=C, caption={Fibonacci in C (equivalent to the RISC-V program)}]
+#include <stdint.h>
+
+int main(void) {
+    int64_t n = 6;      // x1 -- loop bound (computes F(7) = 13, stops at F(8) = 21 ... actually F(n+1))
+    int64_t a = 0;      // x2 -- current Fibonacci value
+    int64_t b = 1;      // x3 -- next Fibonacci value
+    int64_t temp;       // x4 -- temporary
+    int64_t i = 0;      // x5 -- loop counter
+
+    while (i != n) {    // beq x5, x1 -> exit
+        temp = a + b;   // add x4, x2, x3
+        a    = b;       // add x2, x3, x0
+        b    = temp;    // add x3, x4, x0
+        i++;            // addi x5, x5, 1
+    }
+
+    mem[0] = a;         // sd x2, 0(x0)  -- store final result
+    return 0;
+}
+// After 6 iterations: a = F(7) = 13 = 0xd, but a = b at exit so x2 = 8 = F(6)
+// x3 = 13 = F(7), x4 = 13 (last temp), x5 = 6 (loop counter = n)
+\end{lstlisting}
+
+\subsubsection*{RISC-V Assembly}
+
+\begin{lstlisting}[language={}, numbers=left, caption={Fibonacci RISC-V assembly}]
+addi x1, x0, 6       # n = 6  (run 6 iterations)
+addi x2, x0, 0       # a = 0  (F(0))
+addi x3, x0, 1       # b = 1  (F(1))
+addi x5, x0, 0       # i = 0
+
+beq  x5, x1, 24      # if i == n, exit loop (jump to sd)
+
+add  x4, x2, x3      # temp = a + b
+add  x2, x3, x0      # a = b
+add  x3, x4, x0      # b = temp
+addi x5, x5, 1       # i++
+
+beq  x0, x0, -20     # unconditional back-branch to beq (loop top)
+
+sd   x2, 0(x0)       # store result: mem[0] = a = F(6) = 8
+
+# 4 NOPs to drain the pipeline
+add  x0, x0, x0
+add  x0, x0, x0
+add  x0, x0, x0
+add  x0, x0, x0
+\end{lstlisting}
+
+\subsubsection*{Iteration Trace}
+
+The loop body executes 6 times before \texttt{beq x5, x1} fires. Each iteration advances the Fibonacci sequence by one step:
+
+\begin{table}[H]
+\centering
+\caption{Fibonacci Loop Iteration Trace}
+\begin{tabular}{ccccc}
+\toprule
+\textbf{Iter} & \textbf{i (x5)} & \textbf{a (x2)} & \textbf{b (x3)} & \textbf{temp (x4)} \\
+\midrule
+start & 0 & 0 & 1  & -- \\
+1     & 1 & 1 & 1  & 1  \\
+2     & 2 & 1 & 2  & 2  \\
+3     & 3 & 2 & 3  & 3  \\
+4     & 4 & 3 & 5  & 5  \\
+5     & 5 & 5 & 8  & 8  \\
+6     & 6 & 8 & 13 & 13 \\
+\midrule
+\multicolumn{5}{l}{\textit{exit: i = 6 = n, branch taken $\to$ sd stores x2 = 8}} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At loop exit: \texttt{x2 = 8} (F(6)), \texttt{x3 = 13 = 0xd} (F(7)), \texttt{x4 = 13 = 0xd} (last temp), \texttt{x5 = 6}.
+The \texttt{sd} stores \texttt{x2 = 8 = 0x08} at \texttt{mem[0]}.
+
+\subsubsection*{Hazards in the Loop}
+
+Each loop iteration exercises the forwarding unit heavily:
+\begin{itemize}
+    \item \texttt{add x4, x2, x3} reads \texttt{x2} and \texttt{x3}, which were written by the previous iteration's \texttt{add x2} and \texttt{add x3}. These are forwarded from MEM/WB.
+    \item \texttt{add x2, x3, x0} reads \texttt{x3} forwarded from EX/MEM (just written by \texttt{add x4}).
+    \item \texttt{add x3, x4, x0} reads \texttt{x4} forwarded from EX/MEM.
+    \item \texttt{addi x5, x5, 1} reads \texttt{x5} forwarded from MEM/WB (written previous iteration).
+    \item The back-branch \texttt{beq x0, x0, -20} always taken: flushes one instruction every iteration (1-cycle branch penalty per loop iteration).
+\end{itemize}
+
+\subsubsection*{Final Register and Memory Values}
+
+\begin{table}[H]
+\centering
+\caption{Fibonacci -- Final Register File (cycle 55)}
+\begin{tabular}{llll}
+\toprule
+\textbf{Register} & \textbf{Hex Value} & \textbf{Decimal} & \textbf{Meaning} \\
+\midrule
+\texttt{x0}  & \texttt{0x0000000000000000} & 0  & Hardwired zero \\
+\texttt{x1}  & \texttt{0x0000000000000006} & 6  & Loop bound $n = 6$ \\
+\texttt{x2}  & \texttt{0x0000000000000008} & 8  & $a = F(6) = 8$ (stored to mem) \\
+\texttt{x3}  & \texttt{0x000000000000000d} & 13 & $b = F(7) = 13$ \\
+\texttt{x4}  & \texttt{0x000000000000000d} & 13 & $\text{temp} = 13$ (last iteration) \\
+\texttt{x5}  & \texttt{0x0000000000000006} & 6  & Loop counter $i = n = 6$ \\
+\texttt{x6--x31} & \texttt{0x0000000000000000} & 0 & Never written \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Fibonacci -- Final Data Memory}
+\begin{tabular}{lll}
+\toprule
+\textbf{Byte Address} & \textbf{Stored Bytes (hex)} & \textbf{64-bit Value} \\
+\midrule
+\texttt{0x00}--\texttt{0x07} & \texttt{00 00 00 00 00 00 00 08} & \texttt{0x0000000000000008} = 8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Memory address 0 contains \texttt{0x08}, confirming $F(6) = 8$ was stored correctly by the \texttt{sd x2, 0(x0)} instruction. The total simulation ran for \textbf{55 cycles} (6 loop iterations $\times$ $\approx$7 cycles + pipeline drain), demonstrating correct pipelined execution of a realistic loop-heavy program.
+
+% ─────────────────────────────────────────────────────────────────────────────
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Individual Contributions}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\begin{table}[H]
+\centering
+\caption{Individual Contributions}
+\begin{tabular}{p{4cm} p{10cm}}
+\toprule
+\textbf{Team Member} & \textbf{Contributions} \\
+\midrule
+Palla Rithik Reddy &
+    PC, instruction memory, register file, immediate generator, datapath integration (\texttt{sequential}),
+    IF/ID and ID/EX pipeline registers, halt drain mechanism,control hazard verification, Proof Reading, Report. \\[0.4cm]
+Gunda Yaswanth Vardhan &
+    ALU (all sub-modules), ALU control, muxes, adders, shift-left block,
+    EX/MEM pipeline register, forwarding unit, ALU forwarding muxes,branch resolution into ID stage, data hazard verification,combined hazard verification(8.3),Report about hazards and etc. \\[0.4cm]
+Chanda Akshay Kumar &
+    MEM/WB pipeline register, Control unit, data memory, datapath integration (\texttt{pipelined}),  PC stall/flush logic , branch specific resolution, 
+    hazard detection unit, pipelined testbench, GtkWave, simulation and verification and comprehensive testing, Report , Teaminfo.txt .\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\section{Conclusion}
+% ─────────────────────────────────────────────────────────────────────────────
+
+A complete 5-stage pipelined 64-bit RISC-V processor was successfully designed, implemented, and verified in Verilog.
+The processor correctly executes a 15-instruction test program covering all supported instruction types, demonstrates data forwarding in action, handles load-use hazards with a single stall cycle, and resolves branches with only one wasted fetch cycle. The final register file and memory contents match the expected values, confirming correctness of the implementation.
+
+\end{document}

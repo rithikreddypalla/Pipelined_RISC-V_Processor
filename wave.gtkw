@@ -1,21 +1,21 @@
 [*]
 [*] GTKWave Analyzer v3.3.116 (w)1999-2023 BSI
-[*] Tue Mar 10 10:06:37 2026
+[*] Tue Mar 10 12:09:43 2026
 [*]
 [dumpfile] "/home/akshay/Desktop/IPA_phase2/Pipelined_RISC-V_Processor/wave.vcd"
-[dumpfile_mtime] "Tue Mar 10 10:04:51 2026"
+[dumpfile_mtime] "Tue Mar 10 11:17:01 2026"
 [dumpfile_size] 541754
 [savefile] "/home/akshay/Desktop/IPA_phase2/Pipelined_RISC-V_Processor/wave.gtkw"
 [timestart] 0
 [size] 1470 785
 [pos] -1 -1
-*-6.240223 30 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+*-6.240223 41 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
 [treeopen] pipe_tb.
 [treeopen] pipe_tb.dut.
 [sst_width] 278
 [signals_width] 158
 [sst_expanded] 1
-[sst_vpaned_height] 204
+[sst_vpaned_height] 175
 @28
 pipe_tb.dut.clk
 pipe_tb.dut.pc_write
@@ -30,7 +30,9 @@ pipe_tb.dut.control_unit.MemtoReg
 pipe_tb.dut.control_unit.RegWrite
 pipe_tb.dut.control_unit.Branch
 pipe_tb.dut.branch_stall
-@23
+@22
 pipe_tb.dut.control_unit.opcode[6:0]
+@421
+pipe_tb.dut.register_file.cycle_count
 [pattern_trace] 1
 [pattern_trace] 0
